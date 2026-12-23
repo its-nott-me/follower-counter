@@ -1,0 +1,30 @@
+# Node.js dependencies
+/node_modules/
+
+# Environment variables (sensitive data)
+.env
+/a.txt
+hardware/libraries/Flap/LocalConfig.h
+hardware/**/*.exe
+
+# Log files
+*.log
+
+# OS-specific files
+.DS_Store
+
+# IDE/editor specific files (e.g., VS Code)
+.vscode/
+
+# npm package lock file (can be optionally included if you want deterministic builds)
+package-lock.json
+
+# Build directories (if any)
+build/
+
+# Test coverage (if you use any testing framework)
+/coverage/
+
+# Runtime files (e.g., PID files or other generated files)
+pids/
+*.pid
