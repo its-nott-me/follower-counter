@@ -1,5 +1,7 @@
 # Split-flap bench build
 
+**Multi-digit testing:** [Wire the chain and run test N](MULTI-DIGIT.md).
+
 Use one ESP for the whole display. Fit one STM32F103C8 Blue Pill per drum. Flash **all** boards with this revision. Old sketches used incompatible baud rates, addresses and replies. Both ESP sketch folders include the same controller. Both STM32 sketch folders include the same digit firmware. The unrelated executable in stm32_slave is unnecessary.
 
 ## Circuit for one digit

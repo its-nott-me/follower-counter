@@ -6,7 +6,7 @@ namespace flap {
 constexpr unsigned baud = 9600;
 constexpr uint8_t limit = 16, syncByte = 0xAA, reply = 0x80;
 constexpr uint16_t hallFlag = 0x8000;
-enum Command : uint8_t { Discover=1, Set, Status, Home, Calibrate, Stop };
+enum Command : uint8_t { Discover=1, Set, Status, Home, Calibrate, Stop, Stage, Commit };
 enum State : uint8_t { Ready, Seeking, Measuring, Moving, Settling, NoEdge,
                        BadPeriod, Stopped, Rejected, Unassigned };
 struct Frame {

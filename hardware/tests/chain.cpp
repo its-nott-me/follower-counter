@@ -1,16 +1,31 @@
 #include "Controller.h"
 #include "Node.h"
-#include <assert.h>
 
+#define CHECK(expr) do { if (!(expr)) { printf("FAIL line %d: %s\n",__LINE__,#expr); exit(1); } } while (0)
 using namespace flap;
+using namespace controller;
 Node nodes[17];
 HardwareSerial up[17],down[17];
-uint32_t clockMs=0;
+uint32_t clockMs=0, started[17];
+int angle[17], turn[17];
 uint32_t millis() { return clockMs; }
+
+// Each UART consumes at most one byte per millisecond. Advance actual motor
+// state machines throughout scans and transfers, with different gear ratios.
 void delay(int ms) {
   while (ms--) {
     ++clockMs;
-    for (int i=0;i<17;i++) nodes[i].service(up[i],down[i],clockMs);
+    for (int i=16;i>=0;--i) {
+      Node& node=nodes[i];
+      Drum& d=node.drum;
+      node.hallActive=angle[i]<25;
+      State before=d.state;
+      node.service(up[i],down[i],clockMs);
+      if (before==Ready && d.state==Moving) started[i]=clockMs;
+      auto old=d.coils;
+      d.tick(clockMs*1000,node.hallActive);
+      if (old!=d.coils && d.coils) angle[i]=(angle[i]+1)%turn[i];
+    }
   }
 }
 
@@ -19,55 +34,88 @@ void connect(HardwareSerial& a, HardwareSerial& b) {
   b.peer=&a;
 }
 
-void settle(int n) {
-  for (int i=0;i<n;i++) {
-    Drum& d=nodes[i].drum;
-    for (int k=0;k<6000 && d.state!=Ready;k++)
-      d.tick(3000u*k,false);
-    assert(d.state==Ready);
+void runTest(int width) {
+  char line[12];
+  snprintf(line,sizeof line,"test %d",width);
+  input(line);
+  int seen=0;
+  for (int cycles=0;testStep && cycles<400;cycles++) {
+    refresh();
+    if (confirmed && testStep>seen) {
+      ++seen;
+      CHECK(testStep==seen);
+      for (int i=0;i<width;i++) {
+        int digit=desired[width-1-i]-'0';
+        CHECK(nodes[i].drum.digit==digit);
+        CHECK(angle[i]==2+(turn[i]*digit+5)/10);
+      }
+    }
+    delay(1500);
   }
+  CHECK(!testStep && confirmed && seen==width+6);
+  printf("%d modules, %d patterns passed\n",width,seen);
 }
 
 int main() {
-  using namespace controller;
   setup();
-  assert(!scan());
+  CHECK(!scan());
   for (int i=0;i<17;i++) {
     connect(i ? down[i-1] : chain,up[i]);
+    turn[i]=(i%2 ? 4076 : 2048)+i;
     nodes[i].drum.command(Calibrate);
-    for (int k=0;k<5000;k++) nodes[i].drum.tick(3000u*k,k%2048<30);
   }
-  assert(!scan()); // excess module
+  CHECK(!scan());
   down[15].peer=nullptr;
-  assert(scan() && count==16);
-  assert(issue(16,Status));
-  assert(!issue(16,Set,10));
-  down[1].peer=nullptr;
-  input("42");
-  refresh();
-  refresh();
-  assert(count==2 && !confirmed);
-  settle(2);
-  refresh();
-  assert(confirmed && nodes[0].drum.digit==2 && nodes[1].drum.digit==4);
-  input("123");
-  refresh();
-  assert(!confirmed && nodes[0].drum.state==Ready && nodes[1].drum.state==Ready);
-  down[0].peer=nullptr;
-  refresh();
-  assert(count==1);
+  delay(26000);
+  CHECK(scan() && count==16);
+  CHECK(issue(16,Status));
+  CHECK(!issue(16,Set,10));
+  runTest(16);
+  // Last pattern is a simultaneous all-nine to zero wrap.
+  for (int i=0;i<16;i++) CHECK(abs(int(started[i]-started[0]))<15);
+
+  down[3].peer=nullptr;
   input("7");
   refresh();
-  settle(1);
   refresh();
-  assert(confirmed && nodes[0].drum.digit==7);
-  connect(down[0],up[1]);
+  CHECK(count==4 && !confirmed && nodes[0].drum.digit==0);
+  runTest(4);
+  input("12345");
   refresh();
+  CHECK(!confirmed && nodes[0].drum.state==Ready);
+  input("4321");
+  CHECK(scan());
+  down[1].peer=nullptr; // broken forward path after discovery
+  CHECK(!updateAll(4));
+  for (int i=0;i<4;i++) CHECK(nodes[i].drum.state==Ready && nodes[i].drum.digit==0);
+  connect(down[1],up[2]);
+  CHECK(scan());
+  up[2].peer=nullptr; // lost return path can start only the far pair
+  CHECK(!updateAll(4));
+  CHECK(nodes[0].drum.state==Ready && nodes[3].drum.state==Moving);
+  connect(down[1],up[2]);
+  delay(14000);
   refresh();
-  assert(nodes[1].drum.state==Moving); // leading zero requires crossing index
+  CHECK(!confirmed);
+  delay(14000);
+  refresh();
+  CHECK(confirmed);
+  for (int i=0;i<4;i++) CHECK(nodes[i].drum.digit==i+1);
+
+  down[1].peer=nullptr;
+  runTest(2);
+  input("99");
+  refresh();
+  delay(100);
+  CHECK(nodes[0].drum.state==Moving && nodes[1].drum.state==Moving);
   input("stop");
-  assert(nodes[0].drum.state==Stopped && nodes[1].drum.state==Stopped);
-  nodes[0].hallActive=true;
-  assert(scan() && modules[1].value==(hallFlag|2048));
-  puts("Controller and UART chain tests passed");
+  delay(50);
+  CHECK(nodes[0].drum.state==Stopped && nodes[1].drum.state==Stopped);
+  CHECK(scan() && (modules[1].value & ~hallFlag)==2048);
+  input("test 3");
+  refresh();
+  delay(60001);
+  refresh();
+  CHECK(!testStep && !confirmed && !desired[0]);
+  puts("Width guard, overflow, link loss, recovery, stop and timeout passed");
 }
