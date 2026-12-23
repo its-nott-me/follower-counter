@@ -27,7 +27,7 @@ const deviceConfigs = new Map();
 app.post('/setup', (req, res) => {
   const { deviceId, setupSecret, username } = req.body;
   
-  if (setupSecret !== DEVICE_SECRET) {
+  if (!DEVICE_SECRET || setupSecret !== DEVICE_SECRET) {
     return res.status(401).json({ error: 'Invalid setup secret' });
   }
   
@@ -110,11 +110,26 @@ app.get('/data', authenticateToken, async (req, res) => {
     // Extract only necessary data for ESP8266
     const responseData = response.data;
 
-    // Simplified response for ESP8266
+    // An unavailable count must never drive the physical display to zero.
+    const raw = responseData?.followers;
+    if (!(typeof raw === 'string' || Number.isSafeInteger(raw)) ||
+        !/^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$/.test(String(raw))) {
+      return res.status(502).json({ error: 'Invalid follower count' });
+    }
+    const digits = String(raw).replaceAll(',', '').replace(/^0+(?=\d)/, '');
+    const capacity = Number(req.query.capacity);
+    if (Number.isInteger(capacity) && capacity >= 1 && capacity <= 16) {
+      const overflow = digits.length > capacity;
+      if (overflow && !deviceConfig.overflow) {
+        console.warn('Display overflow', req.device.deviceId, { capacity, required: digits.length });
+      }
+      Object.assign(deviceConfig, { capacity, overflow, required: digits.length });
+    }
     const simplifiedResponse = {
       success: true,
       username: username,
-      followers: responseData.followers || 0,
+      followers: raw,
+      digits,
       // timestamp: Date.now()
     };
     console.log(simplifiedResponse)
